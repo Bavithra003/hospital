@@ -1,0 +1,969 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>MediCore AI — Smart Hospital Management</title>
+
+  <!-- ══════════════ CSS ══════════════ -->
+  <link rel="stylesheet" href="style.css"/>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css"/>
+  <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Sans:opsz,wght@9..40,300;9..40,400;9..40,500&display=swap" rel="stylesheet"/>
+
+  <!-- ══════════════════════════════════════════════════════
+       PHP BACKEND CONFIG
+       ──────────────────────────────────────────────────────
+       Change "medicore" below if your XAMPP folder is named
+       differently. Example: C:\xampp\htdocs\medicore\
+       XAMPP URL  →  http://localhost/medicore/api
+       ════════════════════════════════════════════════════ -->
+  <script>
+    window.API_BASE = 'http://localhost/medicore/api';
+  </script>
+
+  <style>
+    /* ── Page Loader ── */
+    #pageLoader {
+      position:fixed; inset:0; z-index:9999;
+      background:#f0f4ff;
+      display:flex; flex-direction:column;
+      align-items:center; justify-content:center; gap:20px;
+    }
+    .ld-logo {
+      width:56px; height:56px; border-radius:16px;
+      background:linear-gradient(135deg,#4f46e5,#7c3aed);
+      display:grid; place-items:center;
+      font-size:26px; color:#fff;
+      box-shadow:0 0 24px rgba(79,70,229,0.4);
+    }
+    .ld-title { font-family:'Syne',sans-serif; font-size:22px; font-weight:800; color:#1e1b4b; }
+    .ld-sub   { font-size:12px; color:#9396b5; }
+    .ld-bar   { width:210px; height:5px; background:rgba(79,70,229,0.12); border-radius:3px; overflow:hidden; }
+    .ld-fill  { height:100%; width:0; border-radius:3px; background:linear-gradient(90deg,#4f46e5,#7c3aed); transition:width 0.35s ease; }
+    .ld-msg   { font-size:12px; color:#9396b5; }
+
+    /* ── Connection badge (topbar) ── */
+    .conn-badge {
+      display:flex; align-items:center; gap:6px;
+      font-size:11px; font-weight:600;
+      padding:4px 12px; border-radius:20px;
+      transition:all 0.3s;
+    }
+    .conn-badge.pinging { background:rgba(217,119,6,0.10); color:#d97706; }
+    .conn-badge.online  { background:rgba(5,150,105,0.10);  color:#059669; }
+    .conn-badge.offline { background:rgba(229,62,109,0.10); color:#e53e6d; }
+
+    /* ── DB error bar ── */
+    #dbBar {
+      display:none; position:fixed;
+      top:60px; left:240px; right:0; z-index:400;
+      background:rgba(229,62,109,0.07);
+      border-bottom:2px solid rgba(229,62,109,0.20);
+      padding:9px 24px; align-items:center; gap:10px;
+      font-size:12px; color:#e53e6d;
+    }
+    #dbBar.show { display:flex; }
+    #dbBar button {
+      margin-left:auto; background:none; border:none;
+      font-size:12px; font-weight:600; color:#4f46e5;
+      cursor:pointer; text-decoration:underline;
+    }
+
+    /* ── Card spinner ── */
+    .spin-wrap {
+      display:flex; flex-direction:column;
+      align-items:center; justify-content:center;
+      padding:40px 20px; gap:14px; color:#9396b5;
+    }
+    .spinner {
+      width:30px; height:30px; border-radius:50%;
+      border:3px solid rgba(79,70,229,0.15);
+      border-top-color:#4f46e5;
+      animation:rotate 0.8s linear infinite;
+    }
+    .spin-wrap p { font-size:13px; }
+    @keyframes rotate { to { transform:rotate(360deg); } }
+
+    /* ── Endpoint test pill ── */
+    .ep-pill {
+      display:flex; align-items:center; gap:8px;
+      padding:9px 14px; border-radius:9px; font-size:12px;
+      font-weight:600; cursor:pointer; user-select:none;
+      background:rgba(79,70,229,0.07);
+      border:1px solid rgba(99,102,241,0.15);
+      color:#4b5280; transition:all 0.2s;
+    }
+    .ep-pill:hover { background:rgba(79,70,229,0.12); }
+    .ep-pill.ok  { background:rgba(5,150,105,0.10); color:#059669; border-color:rgba(5,150,105,0.20); }
+    .ep-pill.err { background:rgba(229,62,109,0.10); color:#e53e6d; border-color:rgba(229,62,109,0.20); }
+  </style>
+</head>
+<body>
+
+<!-- ════════════════════════════════════════
+     PAGE LOADER
+     ════════════════════════════════════ -->
+<div id="pageLoader">
+  <div class="ld-logo"><i class="fa-solid fa-heart-pulse"></i></div>
+  <div>
+    <div class="ld-title">MediCore AI</div>
+    <div class="ld-sub">Smart Hospital Management</div>
+  </div>
+  <div class="ld-bar"><div class="ld-fill" id="ldFill"></div></div>
+  <div class="ld-msg" id="ldMsg">Connecting to server...</div>
+</div>
+
+<!-- ════════════════════════════════════════
+     DB ERROR BAR
+     ════════════════════════════════════ -->
+<div id="dbBar">
+  <i class="fa-solid fa-triangle-exclamation"></i>
+  <span id="dbBarMsg">PHP backend unreachable. Using localStorage fallback.</span>
+  <button onclick="retryConn()"><i class="fa-solid fa-rotate-right"></i> Retry</button>
+</div>
+
+<!-- ════════════════════════════════════════
+     SIDEBAR
+     ════════════════════════════════════ -->
+<aside class="sidebar" id="sidebar">
+  <div class="sidebar-brand">
+    <div class="brand-icon"><i class="fa-solid fa-heart-pulse"></i></div>
+    <div class="brand-text">
+      <span class="brand-name">MediCore</span>
+      <span class="brand-tag">AI Hospital</span>
+    </div>
+  </div>
+
+  <nav class="sidebar-nav">
+    <div class="nav-section-label">MAIN</div>
+    <a href="#" class="nav-item active" data-page="dashboard">
+      <i class="fa-solid fa-grid-2"></i><span>Dashboard</span>
+    </a>
+    <a href="#" class="nav-item" data-page="doctors">
+      <i class="fa-solid fa-user-doctor"></i><span>Doctors</span>
+    </a>
+    <a href="#" class="nav-item" data-page="appointments">
+      <i class="fa-solid fa-calendar-check"></i><span>Appointments</span>
+    </a>
+    <a href="#" class="nav-item" data-page="queue">
+      <i class="fa-solid fa-list-ol"></i><span>Queue Tracking</span>
+    </a>
+    <div class="nav-section-label">PATIENT</div>
+    <a href="#" class="nav-item" data-page="medicine">
+      <i class="fa-solid fa-pills"></i><span>Medicine Reminders</span>
+    </a>
+    <a href="#" class="nav-item" data-page="chatbot">
+      <i class="fa-solid fa-robot"></i><span>AI Consultation</span>
+    </a>
+    <div class="nav-section-label">SYSTEM</div>
+    <a href="#" class="nav-item" data-page="guide">
+      <i class="fa-solid fa-book-medical"></i><span>Module Guide</span>
+    </a>
+  </nav>
+
+  <!-- DB status chip inside sidebar -->
+  <div style="padding:0 14px 10px;">
+    <div id="sideDbChip" style="
+      display:flex; align-items:center; gap:7px;
+      font-size:11px; color:#6366a0;
+      padding:8px 12px; border-radius:8px;
+      background:rgba(255,255,255,0.05);">
+      <i class="fa-solid fa-circle-notch fa-spin" style="font-size:9px;"></i>
+      <span id="sideDbText">Connecting...</span>
+    </div>
+  </div>
+
+  <div class="sidebar-footer">
+    <div class="user-card">
+      <div class="user-avatar">P</div>
+      <div class="user-info">
+        <strong>Patient Portal</strong>
+        <span id="connModeLabel">Loading...</span>
+      </div>
+    </div>
+  </div>
+</aside>
+
+<!-- ════════════════════════════════════════
+     TOPBAR
+     ════════════════════════════════════ -->
+<div class="topbar">
+  <button class="menu-toggle" id="menuToggle"><i class="fa-solid fa-bars"></i></button>
+  <div class="topbar-center" id="pageTitle">Dashboard</div>
+  <div class="topbar-right">
+    <div class="conn-badge pinging" id="connBadge">
+      <i class="fa-solid fa-circle" style="font-size:8px;"></i>
+      <span id="connText">Connecting...</span>
+    </div>
+    <div class="status-dot" id="sysDot" style="background:#d97706;"></div>
+    <span class="status-text" id="sysText">Starting...</span>
+    <button class="notif-btn" id="notifBtn">
+      <i class="fa-solid fa-bell"></i>
+      <span class="notif-badge" id="notifBadge">0</span>
+    </button>
+  </div>
+</div>
+
+<!-- ════════════════════════════════════════
+     MAIN CONTENT
+     ════════════════════════════════════ -->
+<main class="main-content" id="mainContent">
+
+  <!-- ───────────── DASHBOARD ───────────── -->
+  <section class="page active" id="page-dashboard">
+    <div class="page-header">
+      <h1>Welcome Back <span class="accent">👋</span></h1>
+      <p>Live hospital overview — data from MySQL via PHP</p>
+    </div>
+
+    <!-- Stat cards — numbers fetched from PHP -->
+    <div class="stat-grid">
+      <div class="stat-card teal">
+        <div class="stat-icon"><i class="fa-solid fa-user-doctor"></i></div>
+        <div class="stat-info">
+          <span class="stat-num" id="statDoctors">–</span>
+          <span class="stat-label">Active Doctors</span>
+        </div>
+      </div>
+      <div class="stat-card coral">
+        <div class="stat-icon"><i class="fa-solid fa-calendar-check"></i></div>
+        <div class="stat-info">
+          <span class="stat-num" id="statAppts">–</span>
+          <span class="stat-label">Today's Appointments</span>
+        </div>
+      </div>
+      <div class="stat-card violet">
+        <div class="stat-icon"><i class="fa-solid fa-list-ol"></i></div>
+        <div class="stat-info">
+          <span class="stat-num" id="statQueue">–</span>
+          <span class="stat-label">In Queue Now</span>
+        </div>
+      </div>
+      <div class="stat-card amber">
+        <div class="stat-icon"><i class="fa-solid fa-pills"></i></div>
+        <div class="stat-info">
+          <span class="stat-num" id="statMeds">–</span>
+          <span class="stat-label">Medicine Reminders</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="dashboard-grid">
+      <div class="dash-card">
+        <h3><i class="fa-solid fa-clock-rotate-left"></i> Recent Appointments</h3>
+        <div class="appt-list" id="dashApptList">
+          <div class="spin-wrap"><div class="spinner"></div><p>Fetching from database...</p></div>
+        </div>
+      </div>
+      <div class="dash-card">
+        <h3><i class="fa-solid fa-bell"></i> Today's Medicine Schedule</h3>
+        <div class="med-timeline" id="dashMedList">
+          <div class="spin-wrap"><div class="spinner"></div><p>Loading reminders...</p></div>
+        </div>
+      </div>
+      <div class="dash-card wide">
+        <h3><i class="fa-solid fa-chart-bar"></i> Department Queue Status</h3>
+        <div class="queue-bars" id="dashQueueBars">
+          <div class="spin-wrap"><div class="spinner"></div><p>Fetching queue data...</p></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ───────────── DOCTORS ───────────── -->
+  <section class="page" id="page-doctors">
+    <div class="page-header">
+      <h1>Available <span class="accent">Doctors</span></h1>
+      <p>Fetched live from <code style="font-size:12px;background:rgba(79,70,229,0.08);padding:2px 7px;border-radius:5px;color:#4f46e5;">doctors.php</code></p>
+    </div>
+    <div class="filter-bar">
+      <input type="text" id="doctorSearch"
+             placeholder="🔍 Search doctor or specialization..."
+             class="search-input"
+             oninput="filterDoctors()"/>
+      <select id="specFilter" class="filter-select" onchange="filterDoctors()">
+        <option value="">All Specializations</option>
+        <option>Cardiology</option>
+        <option>Neurology</option>
+        <option>Orthopedics</option>
+        <option>Pediatrics</option>
+        <option>Dermatology</option>
+        <option>Gynecology</option>
+        <option>Oncology</option>
+        <option>General Medicine</option>
+      </select>
+      <select id="availFilter" class="filter-select" onchange="filterDoctors()">
+        <option value="">All Status</option>
+        <option value="available">Available Now</option>
+        <option value="busy">Busy</option>
+        <option value="offline">Offline</option>
+      </select>
+      <button class="btn-primary" style="width:auto;padding:10px 18px;" onclick="loadDoctors()">
+        <i class="fa-solid fa-rotate-right"></i> Refresh
+      </button>
+    </div>
+    <!-- Cards populated by appointment.js after fetching doctors.php -->
+    <div class="doctor-grid" id="doctorGrid">
+      <div class="spin-wrap" style="grid-column:1/-1">
+        <div class="spinner"></div><p>Loading doctors from database...</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ───────────── APPOINTMENTS ───────────── -->
+  <section class="page" id="page-appointments">
+    <div class="page-header">
+      <h1>Book <span class="accent">Appointment</span></h1>
+      <p>Saves to MySQL via <code style="font-size:12px;background:rgba(79,70,229,0.08);padding:2px 7px;border-radius:5px;color:#4f46e5;">appointments.php</code> — conflict check included</p>
+    </div>
+    <div class="appt-layout">
+
+      <!-- ── Booking Form ── -->
+      <div class="appt-form-card">
+        <h3><i class="fa-solid fa-calendar-plus"></i> New Appointment</h3>
+
+        <div class="form-group">
+          <label>Patient Name</label>
+          <input type="text" id="apptPatient" placeholder="Your full name"/>
+        </div>
+
+        <div class="form-group">
+          <label>Select Doctor</label>
+          <!--
+            Options loaded dynamically from doctors.php on page init.
+            On change: auto-fills Department and sets hidden apptDoctorId.
+          -->
+          <select id="apptDoctor" onchange="onDoctorSelect(this)">
+            <option value="">— Choose Doctor —</option>
+          </select>
+        </div>
+
+        <!-- Hidden field — stores doctor's MySQL id for appointments.php POST -->
+        <input type="hidden" id="apptDoctorId" value=""/>
+
+        <div class="form-group">
+          <label>Department</label>
+          <input type="text" id="apptDept" placeholder="Auto-filled from doctor" readonly
+                 style="background:rgba(79,70,229,0.04);cursor:not-allowed;"/>
+        </div>
+
+        <div class="form-group">
+          <label>Date</label>
+          <input type="date" id="apptDate"/>
+        </div>
+
+        <div class="form-group">
+          <label>Time Slot</label>
+          <select id="apptTime">
+            <option value="09:00 AM">09:00 AM</option>
+            <option value="09:30 AM">09:30 AM</option>
+            <option value="10:00 AM">10:00 AM</option>
+            <option value="10:30 AM">10:30 AM</option>
+            <option value="11:00 AM">11:00 AM</option>
+            <option value="11:30 AM">11:30 AM</option>
+            <option value="02:00 PM">02:00 PM</option>
+            <option value="02:30 PM">02:30 PM</option>
+            <option value="03:00 PM">03:00 PM</option>
+            <option value="03:30 PM">03:30 PM</option>
+            <option value="04:00 PM">04:00 PM</option>
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label>Reason / Symptoms</label>
+          <textarea id="apptReason" placeholder="Brief description of your symptoms..."></textarea>
+        </div>
+
+        <!-- Book button — calls bookAppointment() in chatbot.js -->
+        <button class="btn-primary" id="bookApptBtn" onclick="bookAppointment()">
+          <i class="fa-solid fa-check"></i> Book Appointment
+        </button>
+
+        <!-- Save status feedback -->
+        <div id="apptSaveMsg" style="margin-top:10px;font-size:12px;text-align:center;min-height:18px;"></div>
+      </div>
+
+      <!-- ── Appointments List ── -->
+      <div class="appt-list-card">
+        <h3><i class="fa-solid fa-list"></i> My Appointments</h3>
+
+        <!-- Filters inside list -->
+        <div style="display:flex;gap:8px;margin-bottom:14px;">
+          <input type="text" id="apptSearchFilter"
+                 placeholder="Search by name..."
+                 class="search-input"
+                 style="font-size:12px;padding:7px 12px;"
+                 oninput="renderAppointments()"/>
+          <select id="apptStatusFilter" class="filter-select"
+                  style="font-size:12px;padding:7px 12px;"
+                  onchange="renderAppointments()">
+            <option value="">All Status</option>
+            <option value="confirmed">Confirmed</option>
+            <option value="pending">Pending</option>
+            <option value="completed">Completed</option>
+            <option value="cancelled">Cancelled</option>
+          </select>
+        </div>
+
+        <!-- Populated by appointment.js via appointments.php -->
+        <div id="appointmentsList">
+          <div class="spin-wrap"><div class="spinner"></div><p>Loading appointments...</p></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ───────────── QUEUE TRACKING ───────────── -->
+  <section class="page" id="page-queue">
+    <div class="page-header">
+      <h1>Live Queue <span class="accent">Tracker</span></h1>
+      <p>Real-time data from <code style="font-size:12px;background:rgba(79,70,229,0.08);padding:2px 7px;border-radius:5px;color:#4f46e5;">queue.php</code></p>
+    </div>
+
+    <!-- Join Queue Bar -->
+    <div class="queue-join-bar">
+      <select id="queueDeptSelect" class="filter-select">
+        <option value="">— Select Department —</option>
+        <option>General Medicine</option>
+        <option>Cardiology</option>
+        <option>Neurology</option>
+        <option>Orthopedics</option>
+        <option>Pediatrics</option>
+        <option>Dermatology</option>
+        <option>Gynecology</option>
+        <option>Emergency</option>
+        <option>Laboratory</option>
+        <option>Radiology</option>
+      </select>
+
+      <input type="text" id="queuePatientName"
+             placeholder="Patient Name"
+             class="search-input"
+             style="max-width:200px;"/>
+
+      <!-- joinQueue() in queue.js → POST to queue.php → saved in MySQL -->
+      <button class="btn-primary" style="width:auto;padding:10px 18px;" onclick="joinQueue()">
+        <i class="fa-solid fa-plus"></i> Join Queue
+      </button>
+
+      <!-- Auto-refresh toggle — queue.js polls queue.php every 30s -->
+      <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:#4b5280;cursor:pointer;margin-left:auto;">
+        <input type="checkbox" id="queueAutoRefresh" checked onchange="toggleQueueRefresh(this.checked)"/>
+        Auto-refresh (30s)
+      </label>
+    </div>
+
+    <!-- Department cards rendered by queue.js from queue.php data -->
+    <div class="queue-departments" id="queueDepartments">
+      <div class="spin-wrap" style="grid-column:1/-1">
+        <div class="spinner"></div><p>Fetching queue from server...</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ───────────── MEDICINE REMINDERS ───────────── -->
+  <section class="page" id="page-medicine">
+    <div class="page-header">
+      <h1>Medicine <span class="accent">Reminders</span></h1>
+      <p>Saved to MySQL via <code style="font-size:12px;background:rgba(79,70,229,0.08);padding:2px 7px;border-radius:5px;color:#4f46e5;">medicine.php</code> — alarm fires at exact time</p>
+    </div>
+    <div class="med-layout">
+
+      <!-- ── Add Reminder Form ── -->
+      <div class="med-form-card">
+        <h3><i class="fa-solid fa-pills"></i> Add Reminder</h3>
+
+        <!-- Patient name — links reminder to a person in medicine_reminders table -->
+        <div class="form-group">
+          <label>Your Name</label>
+          <input type="text" id="medPatientName" placeholder="e.g., Arun Kumar"/>
+        </div>
+
+        <div class="form-group">
+          <label>Medicine Name</label>
+          <input type="text" id="medName" placeholder="e.g., Metformin 500mg"/>
+        </div>
+
+        <div class="form-group">
+          <label>Dosage</label>
+          <input type="text" id="medDose" placeholder="e.g., 1 tablet"/>
+        </div>
+
+        <div class="form-group">
+          <label>Frequency</label>
+          <!--
+            On change → toggleCustomTimes() shows/hides the custom field.
+            The JS maps frequency → reminder_times string sent to medicine.php.
+          -->
+          <select id="medFreq" onchange="toggleCustomTimes(this.value)">
+            <option value="once">Once daily</option>
+            <option value="twice">Twice daily</option>
+            <option value="thrice">Three times daily</option>
+            <option value="custom">Custom</option>
+          </select>
+        </div>
+
+        <!-- Shown only when Custom is selected -->
+        <div class="form-group" id="customTimeGroup" style="display:none;">
+          <label>Custom Times (HH:MM, comma separated)</label>
+          <input type="text" id="medCustomTimes" placeholder="08:00, 14:00, 20:00"/>
+        </div>
+
+        <div class="form-group">
+          <label>Start Date</label>
+          <input type="date" id="medStart"/>
+        </div>
+
+        <div class="form-group">
+          <label>End Date</label>
+          <input type="date" id="medEnd"/>
+        </div>
+
+        <div class="form-group">
+          <label>With Food?</label>
+          <select id="medFood">
+            <option value="before">Before meals</option>
+            <option value="after">After meals</option>
+            <option value="any">Anytime</option>
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label>Notes</label>
+          <input type="text" id="medNotes" placeholder="e.g., Prescribed by Dr. Sharma"/>
+        </div>
+
+        <!-- addMedicineReminder() in medicine.js → POST to medicine.php → MySQL -->
+        <button class="btn-primary" onclick="addMedicineReminder()">
+          <i class="fa-solid fa-plus"></i> Add Reminder
+        </button>
+
+        <div id="medSaveMsg" style="margin-top:10px;font-size:12px;text-align:center;min-height:18px;"></div>
+      </div>
+
+      <!-- ── Reminders List ── -->
+      <div class="med-list-card">
+        <h3><i class="fa-solid fa-clock"></i> Active Reminders</h3>
+
+        <div style="margin-bottom:14px;">
+          <input type="text" id="medPatientFilter"
+                 placeholder="Filter by patient name..."
+                 class="search-input"
+                 style="font-size:12px;padding:7px 12px;"
+                 oninput="renderMedicineList()"/>
+        </div>
+
+        <!-- Populated by medicine.js from medicine.php GET response -->
+        <div id="medicineList">
+          <div class="spin-wrap"><div class="spinner"></div><p>Loading from database...</p></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ───────────── AI CHATBOT ───────────── -->
+  <section class="page" id="page-chatbot">
+    <div class="page-header">
+      <h1>AI <span class="accent">Consultation</span></h1>
+      <p>Messages routed through <code style="font-size:12px;background:rgba(79,70,229,0.08);padding:2px 7px;border-radius:5px;color:#4f46e5;">chatbot.php</code> → Anthropic API → history saved to MySQL</p>
+    </div>
+    <div class="chatbot-container">
+
+      <!-- Chat header bar -->
+      <div class="chat-info-bar">
+        <div class="ai-badge">
+          <i class="fa-solid fa-robot"></i>
+          MediBot AI
+          <!-- Route indicator: PHP proxy vs direct -->
+          <span id="chatRouteTag" style="
+            font-size:10px; font-weight:500;
+            background:rgba(5,150,105,0.10); color:#059669;
+            padding:2px 8px; border-radius:20px; margin-left:6px;">
+            via PHP
+          </span>
+        </div>
+        <span class="disclaimer">
+          <i class="fa-solid fa-triangle-exclamation"></i>
+          Not a substitute for professional medical advice
+        </span>
+      </div>
+
+      <!-- Session row — session_id sent to chatbot.php and stored in chat_history table -->
+      <div style="
+        padding:6px 20px; font-size:11px; color:#9396b5;
+        border-bottom:1px solid rgba(99,102,241,0.15);
+        background:rgba(240,244,255,0.5);
+        display:flex; align-items:center; gap:6px;">
+        <i class="fa-solid fa-fingerprint"></i>
+        Session ID:
+        <span id="chatSessionId" style="font-family:monospace;color:#4f46e5;">—</span>
+        <button onclick="clearChatHistory()" style="
+          margin-left:auto; background:none; border:none;
+          font-size:11px; color:#9396b5; cursor:pointer;
+          padding:2px 7px; border-radius:5px;">
+          <i class="fa-solid fa-trash"></i> Clear
+        </button>
+      </div>
+
+      <!-- Chat messages area -->
+      <div class="chat-messages" id="chatMessages">
+        <!-- Welcome message -->
+        <div class="chat-msg bot">
+          <div class="msg-avatar bot-av"><i class="fa-solid fa-robot"></i></div>
+          <div class="msg-bubble">
+            <p>Hello! I'm <strong>MediBot</strong>, your AI health assistant. 👋</p>
+            <p>Describe your symptoms and I'll help you understand which specialist you need to see. Your conversation is saved securely to our database.</p>
+            <p>How can I help you today?</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Input bar — sendChatMessage() in chatbot.js POSTs to chatbot.php -->
+      <div class="chat-input-bar">
+        <textarea id="chatInput"
+                  placeholder="Describe your symptoms... (e.g., 'I have chest pain and shortness of breath')"
+                  rows="2"></textarea>
+        <button class="send-btn" id="sendBtn" onclick="sendChatMessage()">
+          <i class="fa-solid fa-paper-plane"></i>
+        </button>
+      </div>
+
+      <!-- Quick prompts -->
+      <div class="quick-prompts">
+        <span class="quick-label">Quick:</span>
+        <button class="quick-btn" onclick="quickPrompt('I have a severe headache and fever')">Headache &amp; Fever</button>
+        <button class="quick-btn" onclick="quickPrompt('I have chest pain and difficulty breathing')">Chest Pain</button>
+        <button class="quick-btn" onclick="quickPrompt('I have joint pain and swelling in my knees')">Joint Pain</button>
+        <button class="quick-btn" onclick="quickPrompt('I need to know about my diabetes medication')">Diabetes Query</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ───────────── MODULE GUIDE ───────────── -->
+  <section class="page" id="page-guide">
+    <div class="page-header">
+      <h1>System <span class="accent">Guide</span></h1>
+      <p>All modules explained + live endpoint test</p>
+    </div>
+
+    <!-- Live API Endpoint Tester -->
+    <div style="
+      background:#fff; border:1.5px solid rgba(99,102,241,0.15);
+      border-radius:14px; padding:24px; margin-bottom:24px;
+      box-shadow:0 4px 24px rgba(79,70,229,0.08);">
+      <h3 style="
+        font-family:'Syne',sans-serif; font-size:15px; font-weight:700;
+        margin-bottom:6px; color:#1e1b4b;">
+        <i class="fa-solid fa-plug" style="color:#4f46e5;"></i>
+        PHP Endpoint Status
+      </h3>
+      <p style="font-size:12px;color:#9396b5;margin-bottom:18px;">
+        Click any pill to open raw JSON in a new tab. Press Test All to ping every endpoint.
+      </p>
+      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(175px,1fr));gap:10px;" id="epGrid">
+        <!-- Filled by runEpTests() -->
+        <div class="ep-pill" data-ep="health.php"><i class="fa-solid fa-circle-notch fa-spin"></i> health.php</div>
+        <div class="ep-pill" data-ep="doctors.php"><i class="fa-solid fa-circle-notch fa-spin"></i> doctors.php</div>
+        <div class="ep-pill" data-ep="appointments.php"><i class="fa-solid fa-circle-notch fa-spin"></i> appointments.php</div>
+        <div class="ep-pill" data-ep="queue.php"><i class="fa-solid fa-circle-notch fa-spin"></i> queue.php</div>
+        <div class="ep-pill" data-ep="medicine.php"><i class="fa-solid fa-circle-notch fa-spin"></i> medicine.php</div>
+        <div class="ep-pill" data-ep="beds.php"><i class="fa-solid fa-circle-notch fa-spin"></i> beds.php</div>
+        <div class="ep-pill" data-ep="patients.php"><i class="fa-solid fa-circle-notch fa-spin"></i> patients.php</div>
+        <div class="ep-pill" data-ep="chatbot.php"><i class="fa-solid fa-circle-notch fa-spin"></i> chatbot.php</div>
+      </div>
+      <div style="display:flex;gap:10px;margin-top:18px;flex-wrap:wrap;">
+        <button class="btn-primary" style="width:auto;padding:10px 20px;" onclick="runEpTests()">
+          <i class="fa-solid fa-vial"></i> Test All Endpoints
+        </button>
+        <button class="btn-secondary" style="padding:10px 20px;" onclick="retryConn()">
+          <i class="fa-solid fa-rotate-right"></i> Reconnect
+        </button>
+        <span id="epSummary" style="font-size:12px;color:#9396b5;align-self:center;margin-left:4px;"></span>
+      </div>
+    </div>
+
+    <!-- Module cards filled by chatbot.js -->
+    <div class="guide-grid" id="guideContent">
+      <div class="spin-wrap" style="grid-column:1/-1">
+        <div class="spinner"></div><p>Loading guide...</p>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<!-- ════════════════════════════════════════
+     TOAST NOTIFICATIONS
+     ════════════════════════════════════ -->
+<div class="toast-container" id="toastContainer"></div>
+
+<!-- ════════════════════════════════════════
+     MEDICINE ALARM OVERLAY
+     Fires from medicine.js when dose time matches
+     ════════════════════════════════════ -->
+<div class="med-alarm-overlay" id="medAlarm" style="display:none;">
+  <div class="med-alarm-card">
+    <div class="alarm-icon"><i class="fa-solid fa-bell"></i></div>
+    <h2>Medicine Reminder!</h2>
+    <p id="alarmMedName">Take your medicine</p>
+    <p id="alarmMedDetails" class="alarm-details"></p>
+    <div class="alarm-actions">
+      <button class="btn-primary" onclick="dismissAlarm('taken')">
+        <i class="fa-solid fa-check"></i> Taken
+      </button>
+      <button class="btn-secondary" onclick="dismissAlarm('snooze')">
+        <i class="fa-solid fa-clock"></i> Snooze 10 min
+      </button>
+      <button class="btn-ghost" onclick="dismissAlarm('skip')">Skip</button>
+    </div>
+  </div>
+</div>
+
+<!-- ════════════════════════════════════════
+     SCRIPTS — LOAD ORDER IS CRITICAL
+
+     1. api.js      → PHP connector (must be FIRST)
+                      Defines window.apiCall(), DoctorsAPI,
+                      AppointmentsAPI, QueueAPI, MedicineAPI,
+                      ChatbotAPI, BedsAPI
+     2. script.js   → Navigation, toast, localStorage helpers
+     3. dashboard.js→ Renders dashboard stats + cards
+     4. appointment.js → Doctor directory + booking logic
+     5. queue.js    → Queue tracker + join/call-next
+     6. medicine.js → Reminder form + alarm system
+     7. chatbot.js  → AI chat + guide page render
+     ════════════════════════════════════════ -->
+<script src="api.js"></script>
+<script src="script.js"></script>
+<script src="dashboard.js"></script>
+<script src="appointment.js"></script>
+<script src="queue.js"></script>
+<script src="medicine.js"></script>
+<script src="chatbot.js"></script>
+
+<!-- ════════════════════════════════════════
+     BOOT SCRIPT
+     Runs after all JS is loaded.
+     Handles loader, health check, UI wiring.
+     ════════════════════════════════════ -->
+<script>
+(async function boot() {
+  /* ── helpers ── */
+  const qs  = id => document.getElementById(id);
+  const $   = s  => document.querySelector(s);
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+
+  /* ── Loader progress ── */
+  function progress(pct, msg) {
+    qs('ldFill').style.width = pct + '%';
+    qs('ldMsg').textContent  = msg;
+  }
+
+  progress(15, 'Loading interface...');
+  await wait(200);
+
+  progress(40, 'Pinging PHP backend...');
+  await wait(150);
+
+  /* ── Health check → health.php ── */
+  let online = false;
+  try {
+    const r = await fetch(window.API_BASE + '/health.php', {
+      signal: AbortSignal.timeout(5000)
+    });
+    const j = await r.json();
+    online = j.success === true;
+  } catch (_) {
+    online = false;
+  }
+
+  progress(70, online ? 'MySQL connected ✓' : 'Offline — using localStorage');
+  await wait(250);
+
+  /* ── Update all status indicators ── */
+  setConnStatus(online);
+
+  progress(90, 'Loading data...');
+  await wait(200);
+
+  progress(100, 'Ready!');
+  await wait(350);
+
+  /* ── Hide loader ── */
+  const loader = qs('pageLoader');
+  loader.style.transition = 'opacity 0.4s';
+  loader.style.opacity    = '0';
+  setTimeout(() => loader.style.display = 'none', 420);
+
+  /* ── Set today's date on all date inputs ── */
+  const today = new Date().toISOString().split('T')[0];
+  document.querySelectorAll('input[type="date"]').forEach(el => {
+    if (!el.value) el.value = today;
+  });
+
+  /* ── Generate chat session ID ── */
+  const sid = 'sess_' + Math.random().toString(36).slice(2,10).toUpperCase();
+  qs('chatSessionId').textContent = sid;
+  window.CHAT_SESSION_ID = sid;
+
+  /* ── Wire endpoint test pills (click = open in tab) ── */
+  document.querySelectorAll('.ep-pill').forEach(el => {
+    el.style.cursor = 'pointer';
+    el.onclick = () => window.open(window.API_BASE + '/' + el.dataset.ep, '_blank');
+  });
+
+  /* ── Run silent endpoint tests ── */
+  runEpTests(true);
+})();
+
+/* ────────────────────────────────────────────
+   setConnStatus(bool)
+   Updates every status indicator in the UI
+   ──────────────────────────────────────────── */
+function setConnStatus(online) {
+  window.BACKEND_ONLINE = online;
+
+  /* topbar badge */
+  const badge = document.getElementById('connBadge');
+  const btext = document.getElementById('connText');
+  badge.className = 'conn-badge ' + (online ? 'online' : 'offline');
+  btext.textContent = online ? 'PHP Connected' : 'Offline Mode';
+
+  /* topbar dot + text */
+  document.getElementById('sysDot').style.background = online ? '#059669' : '#d97706';
+  document.getElementById('sysText').textContent = online ? 'System Online' : 'Offline Mode';
+
+  /* sidebar DB chip */
+  const chip = document.getElementById('sideDbChip');
+  document.getElementById('sideDbText').textContent = online ? 'MySQL Connected' : 'localStorage only';
+  chip.style.background = online ? 'rgba(5,150,105,0.10)' : 'rgba(217,119,6,0.08)';
+  chip.querySelector('i').className = online
+    ? 'fa-solid fa-database'
+    : 'fa-solid fa-plug-circle-exclamation';
+  chip.querySelector('i').style.color = online ? '#059669' : '#d97706';
+  chip.querySelector('i').style.fontSize = '10px';
+
+  /* sidebar footer label */
+  document.getElementById('connModeLabel').textContent = online ? 'PHP + MySQL' : 'localStorage';
+
+  /* error bar */
+  const bar = document.getElementById('dbBar');
+  if (!online) {
+    document.getElementById('dbBarMsg').textContent =
+      'Cannot reach ' + window.API_BASE + '. Running in localStorage fallback.';
+    bar.classList.add('show');
+  } else {
+    bar.classList.remove('show');
+  }
+
+  /* chat route tag */
+  const tag = document.getElementById('chatRouteTag');
+  if (tag) {
+    tag.textContent = online ? 'via PHP' : 'direct API';
+    tag.style.background = online ? 'rgba(5,150,105,0.10)' : 'rgba(217,119,6,0.10)';
+    tag.style.color = online ? '#059669' : '#d97706';
+  }
+}
+
+/* ────────────────────────────────────────────
+   retryConn()
+   Called by the error bar's Retry button
+   ──────────────────────────────────────────── */
+window.retryConn = async function() {
+  document.getElementById('connText').textContent = 'Retrying...';
+  document.getElementById('connBadge').className  = 'conn-badge pinging';
+  try {
+    const r = await fetch(window.API_BASE + '/health.php', {
+      signal: AbortSignal.timeout(4000)
+    });
+    const j = await r.json();
+    const ok = j.success === true;
+    setConnStatus(ok);
+    if (ok) {
+      showToast('Reconnected to PHP backend!', 'success');
+      if (typeof renderDashboard   === 'function') renderDashboard();
+      if (typeof loadDoctors       === 'function') loadDoctors();
+      if (typeof renderQueuePage   === 'function') renderQueuePage();
+      if (typeof renderMedicineList=== 'function') renderMedicineList();
+    } else {
+      showToast('Still offline. Check XAMPP is running.', 'error');
+    }
+  } catch (_) {
+    setConnStatus(false);
+    showToast('Retry failed. Is XAMPP running?', 'error');
+  }
+};
+
+/* ────────────────────────────────────────────
+   runEpTests(silent)
+   Pings each PHP endpoint and updates pills.
+   silent=true → don't show toast on completion
+   ──────────────────────────────────────────── */
+window.runEpTests = async function(silent) {
+  const pills  = document.querySelectorAll('.ep-pill');
+  const summary = document.getElementById('epSummary');
+  if (summary) summary.textContent = 'Testing...';
+  let passed = 0;
+
+  for (const pill of pills) {
+    const ep = pill.dataset.ep;
+    pill.className = 'ep-pill';
+    pill.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i> ' + ep;
+    try {
+      const r = await fetch(window.API_BASE + '/' + ep, {
+        signal: AbortSignal.timeout(3000)
+      });
+      const j  = await r.json();
+      const ok = j.success === true;
+      if (ok) passed++;
+      pill.className = 'ep-pill ' + (ok ? 'ok' : 'err');
+      pill.innerHTML = `<i class="fa-solid ${ok ? 'fa-check-circle' : 'fa-times-circle'}"></i> ${ep}`;
+    } catch (_) {
+      pill.className = 'ep-pill err';
+      pill.innerHTML = `<i class="fa-solid fa-plug-circle-exclamation"></i> ${ep}`;
+    }
+    await new Promise(r => setTimeout(r, 120));
+  }
+
+  if (summary) {
+    summary.textContent = `${passed}/${pills.length} endpoints OK`;
+    summary.style.color = passed === pills.length ? '#059669' : '#d97706';
+  }
+  if (!silent) {
+    showToast(`${passed}/${pills.length} PHP endpoints responding`, passed === pills.length ? 'success' : 'warning');
+  }
+};
+
+/* ────────────────────────────────────────────
+   Helpers exposed globally for HTML onXxx attrs
+   ──────────────────────────────────────────── */
+
+/* Custom times toggle for medicine form */
+window.toggleCustomTimes = function(val) {
+  document.getElementById('customTimeGroup').style.display =
+    val === 'custom' ? 'block' : 'none';
+};
+
+/* Doctor select → fill department + hidden id */
+window.onDoctorSelect = function(sel) {
+  const opt = sel.options[sel.selectedIndex];
+  document.getElementById('apptDept').value =
+    opt.dataset.dept || opt.dataset.spec || '';
+  document.getElementById('apptDoctorId').value =
+    opt.dataset.id || '';
+};
+
+/* Filter helpers — each calls the render fn in the respective module */
+window.filterDoctors = function() {
+  if (typeof renderDoctors === 'function') {
+    renderDoctors(
+      document.getElementById('doctorSearch')?.value  || '',
+      document.getElementById('specFilter')?.value    || '',
+      document.getElementById('availFilter')?.value   || ''
+    );
+  }
+};
+</script>
+
+</body>
+</html>
